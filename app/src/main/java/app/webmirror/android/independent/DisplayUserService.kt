@@ -1,5 +1,6 @@
 package app.webmirror.android.independent
 
+import android.annotation.SuppressLint
 import android.app.ActivityOptions
 import android.content.*
 import android.hardware.display.DisplayManager
@@ -22,6 +23,7 @@ class DisplayUserService @Keep constructor(private val appContext: Context) : ID
     private val death = IBinder.DeathRecipient { synchronized(this) { shell { cleanup() }; owner = null } }
     private fun gate() {
         check(Binder.getCallingUid() == allowedUid) { "Caller is not this fork" }
+        check(Build.VERSION.SDK_INT >= 34) { "Independent own-focus display requires Android 14 or later" }
         check(Process.myUid() == 2000) { "Start Shizuku using wireless debugging (shell), not root" }
     }
     private fun session() { gate(); check(owner?.isBinderAlive == true) { "Owner disconnected" } }
@@ -32,6 +34,8 @@ class DisplayUserService @Keep constructor(private val appContext: Context) : ID
     @Synchronized override fun attachOwner(value: IBinder) {
         gate(); check(owner == null) { "Already owned" }; value.linkToDeath(death, 0); owner = value
     }
+    // Shell-only hidden flags (touch/trusted/own-focus) are intentionally outside the public @IntDef.
+    @SuppressLint("WrongConstant")
     @Synchronized override fun create(value: Surface, w: Int, h: Int, dpi: Int): Int {
         session(); check(display == null); validate(w,h,dpi)
         surface = value
