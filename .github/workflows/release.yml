@@ -1,9 +1,9 @@
 name: Release
 
 # Push a tag such as v0.1.0 to build, sign and publish a release. See CONTRIBUTING.md.
+# Fork releases are uploaded manually after verification. Never invoke the upstream signing pipeline.
 on:
-  push:
-    tags: ['v*.*.*']
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,6 +14,7 @@ env:
 
 jobs:
   build:
+    if: github.repository == 'danyk20/WebMirror'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     outputs:

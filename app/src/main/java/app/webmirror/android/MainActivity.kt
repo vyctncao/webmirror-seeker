@@ -136,6 +136,7 @@ class MainActivity : ComponentActivity() {
                     MainScreen(
                         settings = settings,
                         actions = MainActions(
+                            onIndependent = ::startIndependent,
                             onStart = ::startMirror,
                             onRequestNotifications = {
                                 if (Build.VERSION.SDK_INT >= 33) notificationOnly.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -153,6 +154,14 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    private val independentNetwork = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) MirrorService.startIndependent(this)
+    }
+    private fun startIndependent() {
+        if (LocalNetworkAccess.isMissing(this)) independentNetwork.launch(LocalNetworkAccess.PERMISSION)
+        else MirrorService.startIndependent(this)
     }
 
     override fun onNewIntent(intent: Intent) {

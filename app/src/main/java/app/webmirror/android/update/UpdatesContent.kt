@@ -33,7 +33,9 @@ fun UpdatesContent(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Version ${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.titleMedium)
-        if (BuildConfig.SELF_UPDATE) GithubUpdates(context) else PlayUpdates(context)
+        if (BuildConfig.APPLICATION_ID.endsWith(".seeker")) {
+            Text("WebMirror Seeker fork. Upstream self-updates are disabled. Install updates only from this fork's trusted distribution; this build is not listed on Google Play.")
+        } else if (BuildConfig.SELF_UPDATE) GithubUpdates(context) else PlayUpdates(context)
     }
 }
 

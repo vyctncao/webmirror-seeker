@@ -4,13 +4,14 @@ plugins {
 }
 
 android {
+    buildToolsVersion = "37.0.0"
     namespace = "app.webmirror.android"
     compileSdk {
         version = release(37)
     }
 
     defaultConfig {
-        applicationId = "app.webmirror.android"
+        applicationId = "app.webmirror.android.seeker"
         minSdk = 29
         targetSdk = 37
         // Single source of truth for the version. versionCode = major * 10000 + minor * 100 + patch (0.1.0 -> 100, 1.2.3 -> 10203).
@@ -26,7 +27,7 @@ android {
         create("github") {
             dimension = "store"
             buildConfigField("String", "STORE", "\"github\"")
-            buildConfigField("boolean", "SELF_UPDATE", "true")
+            buildConfigField("boolean", "SELF_UPDATE", "false")
         }
         // Google Play: updates come from Play; no self-update code path, no REQUEST_INSTALL_PACKAGES.
         create("play") {
@@ -72,12 +73,15 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     buildFeatures {
+        aidl = true
         compose = true
         buildConfig = true
     }
 }
 
 dependencies {
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
     implementation(platform(libs.androidx.compose.bom))

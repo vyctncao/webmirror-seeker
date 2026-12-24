@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">WebMirror</string>
+    <string name="app_name">WebMirror Seeker</string>
     <string name="notification_channel_name">WebMirror server</string>
     <string name="notification_text">WebMirror is mirroring the screen</string>
     <string name="notification_car_unreachable">The car can\'t reach the phone: virtual address off. Tap to fix.</string>

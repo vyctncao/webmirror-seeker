@@ -39,6 +39,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 
 /** What [MainScreen] needs from the activity. */
 internal class MainActions(
+    val onIndependent: () -> Unit,
     val onStart: () -> Unit,
     val onRequestNotifications: () -> Unit,
     val onVirtualIp: (Boolean, String) -> Unit,
@@ -130,7 +131,7 @@ internal fun MainScreen(settings: Settings, actions: MainActions) {
         Surface(Modifier.fillMaxSize().padding(padding)) {
             Box(Modifier.fillMaxSize()) {
                 when (tab) {
-                    Tab.HOME -> HomeScreen(settings, HomeActions(actions.onStart, actions.onRequestNotifications, openWizard, actions.onFixCarReach))
+                    Tab.HOME -> HomeScreen(settings, HomeActions(actions.onIndependent, actions.onStart, actions.onRequestNotifications, openWizard, actions.onFixCarReach))
                     Tab.SETTINGS -> {
                         val current = page
                         if (current == null) SettingsHome(settings) { page = it }

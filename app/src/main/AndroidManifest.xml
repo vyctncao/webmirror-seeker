@@ -20,12 +20,15 @@
     <!-- Optional, granted once with adb: lets the app list the remote-control accessibility service as enabled only while mirroring, so banking apps do not see it when idle. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" tools:ignore="ProtectedPermissions" />
 
+    <queries><intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent></queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:theme="@style/Theme.WebMirror">
 
+        <provider android:name="rikka.shizuku.ShizukuProvider" android:authorities="${applicationId}.shizuku" android:multiprocess="false" android:enabled="true" android:exported="true" android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -84,7 +87,7 @@
             <!-- While capture is paused (projection ended, server still up) the service runs as specialUse. -->
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the local web server and connected viewers alive while screen capture is paused, so capture can be resumed without disconnecting browsers." />
+                android:value="Streams an explicitly user-started independent virtual display through a scoped Shizuku shell service to paired browsers; also keeps the local server alive while mirror capture is paused." />
         </service>
 
         <!-- Performs touches sent from a viewer (dispatchGesture only). Enabled by the user in Accessibility settings. -->

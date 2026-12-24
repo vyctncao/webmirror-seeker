@@ -1,3 +1,9 @@
+> **WebMirror Seeker fork:** phone-only independent second-display mode using explicitly
+> authorized Shizuku on Android 14+, alongside the original mirror mode. Separate
+> app ID; upstream self-updates disabled. See [setup, architecture, limitations and
+> manual acceptance](docs/SEEKER-INDEPENDENT-DISPLAY.md). Device acceptance is untested.
+> Upstream WebMirror branding and MIT attribution are retained below.
+
 <p align="center"><img src="docs/images/icon-rounded.svg" width="96" alt="WebMirror icon"></p>
 
 <h1 align="center">WebMirror</h1>

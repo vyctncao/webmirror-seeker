@@ -116,6 +116,7 @@ class ClientSession(
 
     /** At most 120 `input` messages per second from this viewer (up/cancel are never refused). */
     private val inputLimiter = RateLimiter()
+    private var lastIndependentViewMs = Long.MIN_VALUE
 
     /** Clock offset to this page, from ping/pong round trips (plan 2.1). */
     private val clock = ClockSync()
@@ -344,7 +345,18 @@ class ClientSession(
                 "hello" -> handleHello(obj)
                 "pong" -> handlePong(obj)
                 "kf" -> hub.requestKeyframe()
-                "view" -> handleView(obj)
+                "view" -> {
+                    handleView(obj)
+                    if (hub.independent) {
+                        val now = nowMs()
+                        if (lastIndependentViewMs == Long.MIN_VALUE || now - lastIndependentViewMs >= 400) {
+                            app.webmirror.android.independent.Viewport.from(obj.optDouble("w"), obj.optDouble("h"), obj.optDouble("dpr"))?.let {
+                                lastIndependentViewMs = now
+                                hub.viewportListener?.invoke(id, it)
+                            }
+                        }
+                    }
+                }
                 "ack" -> handleAck(obj.optLong("pts", -1))
                 "audio" -> handleAudio(obj.optBoolean("on", false))
                 "stats" -> {
@@ -376,6 +388,13 @@ class ClientSession(
                     hub.reportProbe(results?.toString(2) ?: text)
                 }
                 "blast" -> blast()
+                "apps" -> if (hub.independent && hub.control.canInput(id) && inputLimiter.allow(nowMs())) {
+                    hub.appLister?.invoke()?.let { onText(it) }
+                }
+                "launch" -> if (hub.independent && hub.control.canInput(id) && inputLimiter.allow(nowMs())) {
+                    val component = obj.optString("component")
+                    if (component.length in 3..512) hub.appLauncher?.invoke(component)
+                }
                 "control" -> onText(hub.controlRequest(this, obj.optBoolean("on", false)).toJson())
                 "input" -> handleInput(obj)
                 "type" -> handleType(obj)

@@ -1,0 +1,13 @@
+'use strict';
+const fs=require('fs'),path=require('path'),assert=require('assert');
+const root=path.join(__dirname,'../../..');
+const gradle=fs.readFileSync(path.join(root,'build.gradle.kts'),'utf8');
+const engine=fs.readFileSync(path.join(root,'src/github/java/app/webmirror/android/update/UpdateEngine.kt'),'utf8');
+assert(gradle.includes('applicationId = "app.webmirror.android.seeker"'));
+assert.equal((gradle.match(/buildConfigField\("boolean", "SELF_UPDATE", "false"\)/g)||[]).length,2);
+assert(engine.includes('if (BuildConfig.SELF_UPDATE && UpdatePrefs(context).autoCheck)'));
+assert(engine.includes('if (!BuildConfig.SELF_UPDATE) return@withLock'));
+assert(engine.includes('fun checkNow(context: Context) {\n        if (!BuildConfig.SELF_UPDATE) return'));
+assert(engine.includes('fun downloadAndInstall(context: Context) {\n        if (!BuildConfig.SELF_UPDATE) return'));
+assert(engine.includes('private suspend fun downloadAndInstall(context: Context, r: ReleaseInfo) {\n        if (!BuildConfig.SELF_UPDATE) return'));
+console.log('fork updater: independent app ID and scheduling/check/install build guards passed');

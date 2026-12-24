@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import app.webmirror.android.BuildConfig
 import app.webmirror.android.MirrorService
 import app.webmirror.android.net.acme.UrlConnectionTransport
 import kotlinx.coroutines.CoroutineScope
@@ -34,11 +35,11 @@ internal object UpdateEngine {
 
     fun currentRelease(): ReleaseInfo? = release
 
-    fun canInstallPackages(context: Context): Boolean = context.packageManager.canRequestPackageInstalls()
+    fun canInstallPackages(context: Context): Boolean = BuildConfig.SELF_UPDATE && context.packageManager.canRequestPackageInstalls()
 
     fun schedule(context: Context) {
         val wm = WorkManager.getInstance(context)
-        if (UpdatePrefs(context).autoCheck) {
+        if (BuildConfig.SELF_UPDATE && UpdatePrefs(context).autoCheck) {
             val req = PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build()
@@ -56,16 +57,19 @@ internal object UpdateEngine {
     }
 
     fun checkNow(context: Context) {
+        if (!BuildConfig.SELF_UPDATE) return
         scope.launch { runCheck(context, background = false) }
     }
 
     fun downloadAndInstall(context: Context) {
+        if (!BuildConfig.SELF_UPDATE) return
         val r = release ?: (Updates.state.value as? UpdateState.Available)?.release ?: return
         scope.launch { downloadAndInstall(context, r) }
     }
 
     /** Used by [UpdateWorker]. Never throws. */
     suspend fun runCheck(context: Context, background: Boolean) = lock.withLock {
+        if (!BuildConfig.SELF_UPDATE) return@withLock
         val prefs = UpdatePrefs(context)
         val busy = Updates.state.value
         if (busy is UpdateState.Downloading || busy is UpdateState.Installing) return@withLock
@@ -112,6 +116,7 @@ internal object UpdateEngine {
     }
 
     private suspend fun downloadAndInstall(context: Context, r: ReleaseInfo) {
+        if (!BuildConfig.SELF_UPDATE) return
         postponeJob?.cancel()
         if (!canInstallPackages(context)) { Updates.setState(UpdateState.NeedsInstallPermission(r)); return }
         try {

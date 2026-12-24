@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
   pull_request:
 
 permissions:
@@ -43,3 +43,14 @@ jobs:
             echo "== $f"
             node "$f"
           done
+
+      - name: Upload debug APK and verification reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: webmirror-seeker-debug-and-reports
+          if-no-files-found: warn
+          path: |
+            app/build/outputs/apk/github/debug/*.apk
+            app/build/test-results/**/*.xml
+            app/build/reports/lint-results-*.xml

@@ -1144,15 +1144,55 @@
     cfgSummary = typeof c.summary === 'string' ? c.summary : '';
   }
 
-  // The window size, so the phone can pick a stream size (config fitToViewer). CSS pixels + pixel ratio.
-  function sendView() {
-    send({ t: 'view', w: window.innerWidth, h: window.innerHeight, dpr: window.devicePixelRatio || 1 });
+  // VIEWPORT-REPORT-BEGIN
+  function usableViewport(win) {
+    const v = win.visualViewport;
+    const w = v ? v.width : win.innerWidth;
+    const h = v ? v.height : win.innerHeight;
+    const dpr = win.devicePixelRatio || 1;
+    if (![w, h, dpr].every(Number.isFinite) || w < 200 || h < 200 || w > 10000 || h > 10000 || dpr < 0.5 || dpr > 4) return null;
+    return { t: 'view', w: Math.round(w), h: Math.round(h), dpr: dpr };
   }
-
+  // VIEWPORT-REPORT-END
+  let lastView = '';
+  function sendView(force) {
+    if (!hello || pairing) return; // do not report before the authenticated hello
+    const view = usableViewport(window);
+    if (!view) return;
+    const signature = JSON.stringify(view);
+    if (!force && signature === lastView) return;
+    lastView = signature;
+    send(view);
+  }
   function scheduleView() {
     if (viewTimer !== null) clearTimeout(viewTimer);
-    viewTimer = setTimeout(function () { viewTimer = null; sendView(); }, VIEW_DEBOUNCE_MS);
+    viewTimer = setTimeout(function () { viewTimer = null; sendView(false); }, VIEW_DEBOUNCE_MS);
   }
+
+  // VIEWPORT-SEND-END
+  // APP-PICKER-BEGIN
+  const secondAppsEl = document.getElementById('secondApps');
+  const appChoicesEl = document.getElementById('appChoices');
+  document.getElementById('appsRefresh').addEventListener('click', function () {
+    if (hello && hello.independent && ctl.on) send({ t: 'apps' });
+    else showNotice('Enable Control to choose an app', 5);
+  });
+  document.getElementById('appLaunch').addEventListener('click', function () {
+    if (hello && hello.independent && ctl.on && appChoicesEl.value) send({ t: 'launch', component: appChoicesEl.value });
+  });
+  function showApps(items) {
+    appChoicesEl.textContent = '';
+    if (!Array.isArray(items)) return;
+    items.slice(0, 200).forEach(function (app) {
+      if (!app || typeof app.label !== 'string' || typeof app.component !== 'string' || app.component.length > 512) return;
+      const option = document.createElement('option');
+      option.textContent = app.label.slice(0, 120); // never parse a package label as HTML
+      option.value = app.component;
+      appChoicesEl.appendChild(option);
+    });
+  }
+
+  // APP-PICKER-END
 
   // ---- messages ----
   function onBinary(buf) {
@@ -1295,11 +1335,18 @@
       onPair(m);
     } else if (m.t === 'paired') {
       onPaired(m);
+    } else if (m.t === 'apps') {
+      if (hello && hello.independent && ctl.on) showApps(m.items);
     } else if (m.t === 'hello') {
       if (pairing) hidePair();
+      const firstHello = hello === null;
       hello = m;
+      secondAppsEl.hidden = !m.independent;
+      if (firstHello || (m.independent && m.mode === 'paused')) sendView(true);
       applyCfg(m.cfg);
       applyControlHello(m.control);
+      rotBtnEl.hidden = m.independent === true;
+      if (m.independent) { kbd.show = true; updateBar(); }
       applyAudioHello(m);
       chooseDecoder(m);
     } else if (m.t === 'ping') {
@@ -1421,6 +1468,8 @@
     if (socket.wmOpened) reconnects++;
     clearTimeout(connectTimer);
     hello = null;
+    secondAppsEl.hidden = true;
+    appChoicesEl.textContent = '';
     if (pairing) hidePair(); // the next connection asks again if needed
     if (ctl.on || ctl.pending || ctl.allowed) {
       // The phone releases the control when the socket closes; the next hello says what is allowed now.
@@ -1731,8 +1780,8 @@
     fingersEl.hidden = !ctl.on;
     fingersEl.textContent = 'Fingers ' + fingersNow + '/' + fingersMax;
     ctlToggleEl.hidden = !ctl.allowed;
-    kbdBtnEl.hidden = !kbdButtonVisible(kbd.tesla, kbd.show, ctl.on);
-    rotBtnEl.hidden = !ctl.on;
+    kbdBtnEl.hidden = !kbdButtonVisible(kbd.tesla, kbd.show || !!(hello && hello.independent), ctl.on);
+    rotBtnEl.hidden = !ctl.on || !!(hello && hello.independent);
   }
 
   // Control is on (owner) or off. notifyPhone: tell the phone (not needed when the phone said it).
@@ -1906,12 +1955,12 @@
   }
 
   function syncKbd() {
-    if (kbd.tesla && kbd.show && ctl.on) focusKbdField();
+    if (kbd.tesla && kbd.show && ctl.on && !(hello && hello.independent)) focusKbdField();
     else removeKbdField();
     updateBar();
   }
 
-  kbdBtnEl.addEventListener('click', function () { focusKbdField(); });
+  kbdBtnEl.addEventListener('click', function () { if (hello && hello.independent) kbd.show = true; focusKbdField(); });
   // Rotate: the phone answers ok when it changed its rotation setting. An app that only works upright (e.g. a home
   // screen) keeps the picture upright anyway; say so instead of leaving the button looking broken.
   let rotWasLandscape = null;
@@ -1926,7 +1975,7 @@
       }
     }, 1500);
   }
-  rotBtnEl.addEventListener('click', function () { rotWasLandscape = pictureLandscape(); send({ t: 'rotate' }); });
+  rotBtnEl.addEventListener('click', function () { if (hello && hello.independent) return; rotWasLandscape = pictureLandscape(); send({ t: 'rotate' }); });
   // A tap on the picture ends with a user gesture: use it to bring the keyboard back if the user dismissed it.
   function refocusKbd() {
     if (kbd.tesla && kbd.show && ctl.on && document.activeElement !== kbd.field) focusKbdField();
@@ -2048,6 +2097,10 @@
   });
 
   window.addEventListener('resize', function () { layout(); scheduleView(); });
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleView);
+  window.addEventListener('orientationchange', scheduleView);
+  // DPR changes can occur without a CSS resize (zoom/moving between displays).
+  setInterval(function () { sendView(!!(hello && hello.independent && hello.mode === 'paused')); }, 2000);
   document.addEventListener('visibilitychange', function () {
     if (document.hidden) cancelAllPointers();
     if (!document.hidden) {

@@ -59,6 +59,7 @@ import kotlinx.coroutines.delay
 
 /** What the Home screen needs from the activity (permission dialogs, the capture consent, the certificate wizard). */
 internal class HomeActions(
+    val onIndependent: () -> Unit,
     val onStart: () -> Unit,
     val onRequestNotifications: () -> Unit,
     val onOpenWizard: () -> Unit,
@@ -68,6 +69,10 @@ internal class HomeActions(
 /** The Home screen: only what is used every time. */
 @Composable
 internal fun HomeScreen(settings: Settings, actions: HomeActions) {
+    var selectedSecond by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+    val state by MirrorService.state.collectAsState()
+    // An existing session owns its mode, including after activity recreation.
+    val second = if (state.running || state.paused) state.video?.independent == true else selectedSecond
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -76,8 +81,10 @@ internal fun HomeScreen(settings: Settings, actions: HomeActions) {
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("WebMirror", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(top = 8.dp))
+        IndependentCard(second, { selectedSecond = it }, actions.onIndependent)
         StatusCard()
-        StartStopButton(actions.onStart)
+        // Second-display start lives in the authorization card; never expose mirror Start for that selection.
+        if (!second || state.running || state.paused) StartStopButton(actions.onStart, second)
         VirtualIpWarning(settings, actions.onFixCarReach)
         CarCard(settings)
         PinCard(settings)
@@ -109,6 +116,7 @@ private fun StatusCard() {
                 Box(Modifier.size(12.dp).clip(CircleShape).background(content))
                 Text(
                     when {
+                        state.running && state.video?.independent == true -> "Second display"
                         state.paused -> "Paused"
                         state.running -> "Mirroring"
                         else -> "Not mirroring"
@@ -118,6 +126,7 @@ private fun StatusCard() {
                 )
             }
             val detail = when {
+                state.video?.independent == true && state.running -> "Independent display • phone screen remains separate"
                 state.paused -> "Screen sharing ended. Tap Resume."
                 state.running -> listOfNotNull(
                     state.video?.takeIf { it.codec.isNotEmpty() || it.mode.isNotEmpty() }?.let { modeLabel(it.mode) },
@@ -140,10 +149,10 @@ private fun StatusCard() {
 }
 
 @Composable
-private fun StartStopButton(onStart: () -> Unit) {
+private fun StartStopButton(onStart: () -> Unit, second: Boolean) {
     val context = LocalContext.current
     val state by MirrorService.state.collectAsState()
-    if (state.paused) {
+    if (state.paused && !second) {
         // Server and viewers are still up; a new consent resumes the capture.
         Button(onClick = onStart, modifier = Modifier.fillMaxWidth().height(64.dp)) {
             Text("Resume", style = MaterialTheme.typography.titleLarge)
@@ -162,7 +171,7 @@ private fun StartStopButton(onStart: () -> Unit) {
             },
             modifier = Modifier.fillMaxWidth().height(64.dp),
         ) {
-            Text(if (state.running) "Stop" else "Start", style = MaterialTheme.typography.titleLarge)
+            Text(if (state.running) "Stop" else "Start phone mirror", style = MaterialTheme.typography.titleLarge)
         }
     }
 }

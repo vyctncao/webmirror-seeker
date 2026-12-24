@@ -116,6 +116,11 @@ class MirrorService : Service() {
     private var netCallback: ConnectivityManager.NetworkCallback? = null
     private var sweeper: ScheduledExecutorService? = null
 
+    private var independent: app.webmirror.android.independent.IndependentDisplay? = null
+    private val displayOwner = app.webmirror.android.independent.DisplayOwner()
+    @Volatile private var independentMode = false
+    @Volatile private var helperReady = false
+
     private var projection: MediaProjection? = null
     private var capture: ScreenCapture? = null
     private var browserAudio: BrowserAudio? = null
@@ -149,7 +154,7 @@ class MirrorService : Service() {
         hubRef = hub
         hub.inputSink = RemoteInput
         hub.rotator = { PhoneRotation.toggle(this) }
-        PhoneRotation.restore(this) // crash recovery: a rotation left behind by an earlier run
+        // Rotation crash recovery belongs to the mirror start path, never the independent path.
         RemoteInput.kbdListener = KbdListener { hub.kbdChanged(it) }
         // Keep the Quick Settings tile current even while the shade is closed.
         scope.launch {
@@ -167,7 +172,9 @@ class MirrorService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_START -> startMirroring(intent)
+            ACTION_INDEPENDENT -> startIndependent()
+            ACTION_LAUNCH -> if (independentMode) intent.getStringExtra("component")?.let { independent?.launch(it) }
+            ACTION_START -> if (!independentMode) startMirroring(intent)
             ACTION_STOP -> stopAll(null)
             ACTION_PAUSED_TIMEOUT -> if (active && _state.value.paused) {
                 Log.i(TAG, "paused for ${Settings(this).pausedAutoStopMinutes} min, stopping")
@@ -192,6 +199,7 @@ class MirrorService : Service() {
     private fun startMirroring(intent: Intent) {
         // startForegroundService() promises startForeground() within seconds, so do it before anything
         // else, and with the mediaProjection type (required on Android 14+ before getMediaProjection).
+        PhoneRotation.restore(this)
         val resuming = active
         if (resuming && capture != null) return // duplicate start while mirroring
         try {
@@ -278,6 +286,59 @@ class MirrorService : Service() {
         Log.i(TAG, if (resuming) "mirroring resumed" else "mirroring started")
     }
 
+    private fun startIndependent() {
+        if (active) return
+        independentMode = true
+        try {
+            startForeground(NOTIFICATION_ID, buildNotification(false),
+                if (Build.VERSION.SDK_INT >= 34) ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE else 0)
+            hub.reset()
+            check(Build.VERSION.SDK_INT >= 34) { "Independent own-focus display requires Android 14 or later" }
+            hub.pairing.required = true // shell-controlled display always requires the existing PIN/token protocol
+            hub.independent = true
+            hub.rotator = null
+            hub.applyConfig(Settings(this).streamConfig)
+            hub.forceJpeg = Settings(this).forceJpeg
+            hub.update { it.copy(independent = true, audio = "off", mode = StreamHub.MODE_PAUSED) }
+            bindEvents()
+            _state.update { it.copy(video = StreamHub.HelloInfo(independent = true, mode = StreamHub.MODE_PAUSED),
+                encoder = "Waiting for authorized helper and browser viewport…") }
+            hub.setControl(false, false)
+            active = true
+            val display = app.webmirror.android.independent.IndependentDisplay(this, hub,
+                { note -> _state.update { it.copy(encoder = note) } },
+                { ready -> helperReady=ready; hub.setControl(RemoteControlState.allowed.value,ready) },
+                { error -> stopAll("Second display: $error") })
+            independent = display
+            hub.inputSink = display
+            val launchables = app.webmirror.android.independent.LaunchableApps.list(this)
+            val appsJson = org.json.JSONArray().apply {
+                launchables.take(200).forEach { app -> put(org.json.JSONObject().put("label", app.label.take(120)).put("component", app.component)) }
+            }
+            hub.appLister = { """{"t":"apps","items":$appsJson}""" }
+            hub.appLauncher = { component ->
+                if (launchables.any { it.component == component }) display.launch(component)
+            }
+            hub.viewportListener = { id, viewport -> if (displayOwner.accepts(id)) display.viewport(viewport) }
+            hub.viewerLeft = { id -> if (displayOwner.release(id)) {
+                display.releaseAll()
+                display.disconnect()
+            } }
+            display.start()
+            val error = startServer()
+            if (error != null) { stopAll(error); return }
+            acquireLocks()
+            val settings = Settings(this)
+            if (settings.virtualIpEnabled && Ipv4.isValid(settings.virtualIp) && VpnService.prepare(this) == null) {
+                VirtualIpService.start(this, settings.virtualIp)
+            }
+            _state.update { it.copy(audioNote = "Second display: browser audio disabled; isolated per-display audio is not implemented.") }
+        } catch (e: Exception) {
+            active = true
+            stopAll("Cannot start second display: ${e.message}")
+        }
+    }
+
     /**
      * Could not even begin: show why. A first start leaves foreground state; a resume goes back to the
      * paused state so the server and viewers survive a refused consent.
@@ -295,6 +356,13 @@ class MirrorService : Service() {
 
     /** Tears down capture and projection only; the server, locks and viewers stay. */
     private fun endCapture() {
+        independent?.close()
+        independent = null
+        hub.viewportListener = null
+        hub.viewerLeft = null
+        hub.appLister = null
+        hub.appLauncher = null
+        displayOwner.clear()
         hub.audioRequester = null
         browserAudio?.stop()
         browserAudio = null
@@ -394,6 +462,12 @@ class MirrorService : Service() {
 
     /** Applies preset and audio mode from [Settings] to the running stream. */
     private fun applySettings() {
+        if (independentMode) {
+            hub.forceJpeg = Settings(this).forceJpeg
+            hub.applyConfig(Settings(this).streamConfig)
+            independent?.applySettings(Settings(this).preset, Settings(this).streamConfig)
+            return // audio/primary geometry do not apply here
+        }
         val settings = Settings(this)
         hub.forceJpeg = settings.forceJpeg
         capture?.setPreset(settings.preset)
@@ -413,8 +487,13 @@ class MirrorService : Service() {
         active = false
         cancelPausedStop()
         hub.setControl(false, RemoteInputService.connected.value)
-        PhoneRotation.restore(this)
+        if (!independentMode) PhoneRotation.restore(this)
         endCapture()
+        independentMode = false
+        helperReady = false
+        hub.independent = false
+        hub.inputSink = RemoteInput
+        hub.rotator = { PhoneRotation.toggle(this) }
         releaseLocks()
         stopServer()
         VirtualIpService.stop(this)
@@ -564,11 +643,11 @@ class MirrorService : Service() {
         // Remote control: the phone's switch and the accessibility service state go to the hub (and in hello.control to the viewers).
         scope.launch {
             combine(RemoteControlState.allowed, RemoteInputService.connected) { a, r -> a to r }
-                .collect { hub.setControl(it.first, it.second) }
+                .collect { if (!independentMode) hub.setControl(it.first, it.second) else hub.setControl(it.first, helperReady) }
         }
         // Typing from the car: the user's choice (live) and whether this Android can do the Tesla keyboard.
         scope.launch {
-            TypingState.keyboard.collect { hub.setTypingKeyboard(it == TypingKeyboard.TESLA, Typing.supported(Build.VERSION.SDK_INT)) }
+            TypingState.keyboard.collect { if (!independentMode) hub.setTypingKeyboard(it == TypingKeyboard.TESLA, Typing.supported(Build.VERSION.SDK_INT)) }
         }
         refreshUrls()
         Log.i(TAG, "server started on port $PORT: ${_state.value.urls}")
@@ -723,6 +802,14 @@ class MirrorService : Service() {
         private const val IDLE_TIMEOUT_MS = 10_000L
         private const val ACTION_STOP = "app.webmirror.android.STOP"
         private const val ACTION_PAUSED_TIMEOUT = "app.webmirror.android.PAUSED_TIMEOUT"
+        private const val ACTION_INDEPENDENT = "app.webmirror.android.INDEPENDENT"
+        private const val ACTION_LAUNCH = "app.webmirror.android.LAUNCH_INDEPENDENT"
+        fun startIndependent(context: Context) {
+            context.startForegroundService(Intent(context, MirrorService::class.java).setAction(ACTION_INDEPENDENT))
+        }
+        fun launchIndependent(context: Context, component: String) {
+            context.startService(Intent(context, MirrorService::class.java).setAction(ACTION_LAUNCH).putExtra("component", component))
+        }
         private const val ACTION_START = "app.webmirror.android.START"
         private const val ACTION_APPLY_SETTINGS = "app.webmirror.android.APPLY_SETTINGS"
         private const val EXTRA_CODE = "code"
@@ -800,8 +887,9 @@ class MirrorService : Service() {
 
         /** The "Require pairing PIN" switch changed. Turning it on disconnects viewers that are not paired. */
         fun setPairingRequired(context: Context, required: Boolean) {
-            pairing(context).required = required
-            if (required) hubRef?.disconnectUnpaired()
+            val effective = required || hubRef?.independent == true
+            pairing(context).required = effective
+            if (effective) hubRef?.disconnectUnpaired()
         }
 
         /** Tells a running service that the preset or audio mode changed. */

@@ -4,17 +4,8 @@
 # Download button shows the newest version.
 name: Website
 
+# This derivative does not automatically publish the upstream marketing website.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "website/**"
-      - "PRIVACY.md"
-      - "CHANGELOG.md"
-      - "README.md"
-      - ".github/workflows/pages.yml"
-  release:
-    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +17,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.repository == 'danyk20/WebMirror'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
