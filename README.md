@@ -4,6 +4,8 @@
 > manual acceptance](docs/SEEKER-INDEPENDENT-DISPLAY.md). Device acceptance is untested.
 > Upstream WebMirror branding and MIT attribution are retained below.
 
+[How WebMirror Seeker compares with Tesdroid](docs/TESDROID-COMPARISON.md)
+
 <p align="center"><img src="docs/images/icon-rounded.svg" width="96" alt="WebMirror icon"></p>
 
 <h1 align="center">WebMirror</h1>
