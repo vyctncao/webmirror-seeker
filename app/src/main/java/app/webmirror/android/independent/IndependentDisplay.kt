@@ -130,6 +130,9 @@ class IndependentDisplay(private val context: Context, private val hub: StreamHu
         publish { hub.setPhone(CodecSupport.phoneCaps(value.width,value.height,adaptation.thermal.limit.capFps(preset.fps))) }
         val selected = requested ?: hub.wantedMode()
         var actual = selected
+        // Stop old output before a new codec can announce its format to the shared hub.
+        val old = encoder
+        old?.pause()
         configureTarget(StreamHub.isVideoMode(selected),true)
         var limits = adaptation.limits!!
         val next: FrameEncoder = if(StreamHub.isVideoMode(selected)) {
@@ -144,10 +147,8 @@ class IndependentDisplay(private val context: Context, private val hub: StreamHu
                 JpegEncoder(value.width,value.height,limits.fps,adaptation.controller.value,hub)
             }
         } else JpegEncoder(value.width,value.height,limits.fps,adaptation.controller.value,hub)
-        val old = encoder
         try {
             if (closed) { next.stop(); return }
-            old?.pause()
             if(created) service.resize(next.surface,value.width,value.height,value.dpi)
             else { check(service.create(next.surface,value.width,value.height,value.dpi)>0); created=true }
             encoder=next; geometry=value; mode=actual; encoderFps=limits.fps; pointers.clear()

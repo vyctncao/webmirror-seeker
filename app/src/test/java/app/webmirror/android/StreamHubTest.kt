@@ -40,6 +40,15 @@ class StreamHubTest {
     }
 
     @Test
+    fun independentHelloIsExplicitButMirrorShapeRemainsUnchanged() {
+        val hub = StreamHub()
+        assertFalse(hub.helloJson().contains("independent"))
+        hub.update { it.copy(independent = true, audio = "off") }
+        assertTrue(hub.helloJson().contains("\"independent\":true"))
+        assertTrue(hub.helloJson().contains("\"audio\":{\"mode\":\"off\"}"))
+    }
+
+    @Test
     fun helloNamesTheFpsFallbackOnlyWhenActive() {
         val hub = StreamHub()
         hub.update { it.copy(width = 576, height = 1280, fps = 30, fpsFallback = true) }

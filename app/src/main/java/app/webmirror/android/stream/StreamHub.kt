@@ -78,7 +78,8 @@ class StreamHub(
         fun toJson(): String {
             val kbdJson = (if (kbdTesla) ",\"kbd\":\"tesla\"" else "") + (if (kbdUnsupported) ",\"kbdUnsupported\":true" else "")
             val fallbackJson = (if (fpsFallback) ",\"fpsFallback\":true" else "") + (if (fpsLimit.isNotEmpty()) ",\"fpsLimit\":${JsonText.quote(fpsLimit)}" else "")
-            return """{"t":"hello","independent":$independent,"v":$PROTOCOL_VERSION,"mode":"$mode","codec":"$codec","why":${JsonText.quote(why)},"encoder":${JsonText.quote(encoder + if (hardware == true) " (hw)" else if (hardware == false) " (sw)" else "")},"width":$width,"height":$height,"fps":$fps$fallbackJson,"audio":${audioJson()},"cfg":$cfg,"control":{"allowed":$controlAllowed,"ready":$controlReady,"ownerPresent":$controlOwnerPresent$kbdJson}}"""
+            val independentJson = if (independent) ",\"independent\":true" else ""
+            return """{"t":"hello"$independentJson,"v":$PROTOCOL_VERSION,"mode":"$mode","codec":"$codec","why":${JsonText.quote(why)},"encoder":${JsonText.quote(encoder + if (hardware == true) " (hw)" else if (hardware == false) " (sw)" else "")},"width":$width,"height":$height,"fps":$fps$fallbackJson,"audio":${audioJson()},"cfg":$cfg,"control":{"allowed":$controlAllowed,"ready":$controlReady,"ownerPresent":$controlOwnerPresent$kbdJson}}"""
         }
     }
 
